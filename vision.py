@@ -45,9 +45,7 @@ def process_live_frame(frame_bytes: bytes, lang: str):
     return detections
 
 def process_from_file(path: str, lang_id: str):
-    cap = cv2.VideoCapture(path)
-
-    letter_confirm = 7
+    letter_confirm = 15
     space_confirm = 7
     counter = 0
 
@@ -58,30 +56,26 @@ def process_from_file(path: str, lang_id: str):
     text_result = ""
     last_letter = ""
 
-    while cap.isOpened():
-        ret, frame = cap.read()
-        if not ret:
-            break
+    try:
+        for result in model(path, stream=True):
+            current_letter = " "
+            if len(result.boxes) > 0:
+                box = result.boxes[0]
+                current_letter = model.names[int(box.cls)]
 
-        try:
-            for result in model(path, stream=True):
-                current_letter = " "
-                if len(result.boxes) > 0:
-                    box = result.boxes[0]
-                    current_letter = model.names[int(box.cls)]
+            if last_letter != current_letter:
+                last_letter = current_letter
+                counter = 1
+            else:
+                counter += 1
+                if current_letter == " " and counter == space_confirm:
+                    if len(text_result) > 0 and text_result[-1] != " ":
+                        text_result += " "
+                elif current_letter != " " and counter == letter_confirm:
+                    text_result += current_letter
+                    counter = 0
+    except Exception as e:
+        print(f"Error during video processing: {e}")
+        return [{"error": "A problem was found"}]
 
-                if last_letter != current_letter:
-                    last_letter = current_letter
-                    counter = 1
-                else:
-                    counter += 1
-                    if current_letter == " " and counter == space_confirm:
-                        if len(text_result) > 0 and text_result[-1] != " ":
-                            text_result += " "
-                    elif current_letter != " " and counter == letter_confirm:
-                        text_result += current_letter
-                        counter = 0
-        except:
-            return [{"error": "A problem was found"}]
-
-    return text_result
+    return text_result.strip()
