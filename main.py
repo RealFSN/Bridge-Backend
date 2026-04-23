@@ -65,7 +65,7 @@ async def video_stream(websocket: WebSocket, sl_id: str):
 
 @app.get("/get-sign-sequence/{language}/{text}")
 async def get_sign_sequence(language: str, text: str):
-    text = text.lower().replace(" ", "") # تفكيك النص لحروف وتجاهل المسافات
+    text = text.lower().replace(" ", "")
     image_urls = []
     
     for letter in text:
@@ -73,7 +73,6 @@ async def get_sign_sequence(language: str, text: str):
         result = execute_query(query, fetch=True)
         
         if result:
-            # هنا نفترض أن الصور مخزنة في مجلد مقروء من السيرفر
             image_urls.append(f"http://192.168.1.28:8000/static/{result[0]['ImagePath']}")
     
     if not image_urls:
@@ -85,13 +84,13 @@ async def get_sign_sequence(language: str, text: str):
 async def process_video_file(sign_lang_id: str, file: UploadFile = File(...)):
     with tempfile.NamedTemporaryFile(delete=False, suffix=".mp4") as temp_video:
         temp_video.write(await file.read())
-        temp_path = temp_video.path
+        temp_path = temp_video.name
 
     try:
         result = vision.process_from_file(temp_path, sign_lang_id)
         return {
             "status": "success",
-            "text": result
+            "data": result
         }
     finally:
         os.remove(temp_path)
