@@ -1,5 +1,6 @@
 import base64
 import os
+from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse
@@ -15,9 +16,16 @@ from fastapi.staticfiles import StaticFiles # ضروري جداً لتشغيل �
 from vision import process_live_frame
 from database import execute_query
 
-# --- إعدادات الذكاء الاصطناعي ---
-GEMINI_KEY = "ضـع_مفتاح_جمناي_هنـا"
-OPENAI_KEY = "ضـع_مفتاح_أوبن_أي_هنـا"
+# تحميل المتغيرات من ملف .env
+load_dotenv() 
+
+# الآن نسحب المفاتيح من بيئة النظام
+OPENAI_KEY = os.getenv("OPENAI_API_KEY")
+GEMINI_KEY = os.getenv("GEMINI_API_KEY")
+
+# تهيئة المحركات باستخدام المفاتيح المسحوبة
+genai.configure(api_key=GEMINI_KEY)
+openai_client = OpenAI(api_key=OPENAI_KEY)
 
 #  إضاااافة: التأكد من وجود مجلد static لحفظ الصوتيات
 if not os.path.exists("static"):
@@ -161,4 +169,4 @@ translated_text = gemini_response.text.strip()
     "translated_text": translated_text, 
     "audio_url": f"http://192.168.1.28:8000/static/{file_name}",
     "status": "success"
-}
+    }
