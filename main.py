@@ -73,7 +73,7 @@ async def get_sign_sequence(language: str, text: str):
         result = execute_query(query, fetch=True)
         
         if result:
-            image_urls.append(f"http://192.168.1.28:8000/static/{result[0]['ImagePath']}")
+            image_urls.append(f"reforest-fervor-fresh.ngrok-free.dev/static/{result[0]['ImagePath']}")
     
     if not image_urls:
         raise HTTPException(status_code=404, detail="No images found for this text")
