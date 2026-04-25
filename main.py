@@ -1,31 +1,25 @@
 import base64
 import os
-from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, UploadFile, File
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 import tempfile
+from starlette.status import HTTP_400_BAD_REQUEST, HTTP_502_BAD_GATEWAY, HTTP_500_INTERNAL_SERVER_ERROR
 import vision
 import uuid  # لإنشاء أسماء ملفات صوتية فريدة
 import asyncio
 import edge_tts
-import google.generativeai as genai
+from google import genai
 from openai import OpenAI
 from fastapi.staticfiles import StaticFiles # ضروري جداً لتشغيل الصوت
 from vision import process_live_frame
 from database import execute_query
-
-# تحميل المتغيرات من ملف .env
-load_dotenv() 
-
-# الآن نسحب المفاتيح من بيئة النظام
-OPENAI_KEY = os.getenv("OPENAI_API_KEY")
-GEMINI_KEY = os.getenv("GEMINI_API_KEY")
+from config import settings
 
 # تهيئة المحركات باستخدام المفاتيح المسحوبة
-genai.configure(api_key=GEMINI_KEY)
-openai_client = OpenAI(api_key=OPENAI_KEY)
+gemini_client = genai.Client(api_key=settings.gemini_api_key)
+openai_client = OpenAI(api_key=settings.openai_api_key)
 
 #  إضاااافة: التأكد من وجود مجلد static لحفظ الصوتيات
 if not os.path.exists("static"):
@@ -44,6 +38,12 @@ app.add_middleware(
 )
 
 vision.load_all_models()
+
+language_voice_map = {
+    "Arabic": "ar-SA-HamedNeural",
+    "English": "en-US-GuyNeural",
+    "Multilingual": "en-US-EmmaMultilingualNeural",
+}
 
 @app.get("/get-sl-lang-names")
 async def get_language_names():
@@ -120,13 +120,23 @@ async def process_video_file(sign_lang_id: str, file: UploadFile = File(...)):
     finally:
         os.remove(temp_path)
 
-    @app.post("/process-bridge/")
-    async def process_bridge(
-    text: str = None, 
-    language: str = "Arabic", 
-    audio: UploadFile = File(None)
-):
-    text_to_process = text
+@app.post("/process-bridge/")
+async def process_bridge(language: str = Form(...), text: str = Form(None), audio: UploadFile = File(None)):
+    # if not text and not audio:
+    #     raise HTTPException(
+    #         status_code=HTTP_400_BAD_REQUEST,
+    #         detail="can't provide both text and audio"
+    #     )
+    # elif text and audio:
+    #     raise HTTPException(
+    #         status_code=HTTP_400_BAD_REQUEST,
+    #         detail="You have to provide text or audio"
+    #     )
+
+    text_to_process = ""
+
+    if text:
+        text_to_process = text
 
     # 1. الركيزة الأولى: Speech-to-Text (Whisper)
     if audio:
@@ -136,7 +146,7 @@ async def process_video_file(sign_lang_id: str, file: UploadFile = File(...)):
         try:
             with open(tmp_path, "rb") as audio_file:
                 transcript = openai_client.audio.transcriptions.create(
-                    model="whisper-1", 
+                    model="whisper-1",
                     file=audio_file
                 )
                 text_to_process = transcript.text
@@ -144,29 +154,43 @@ async def process_video_file(sign_lang_id: str, file: UploadFile = File(...)):
             os.remove(tmp_path)
 
     if not text_to_process:
-        raise HTTPException(status_code=400, detail="No text or audio provided")
+        raise HTTPException(
+            status_code=HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="the text to process is null which means the audio to text failed"
+        )
 
-    # التعديل: نطلب من Gemini ترجمة ذكية بدلاً من Gloss مقطع
-model = genai.GenerativeModel('gemini-1.5-flash')
-prompt = f"Translate the following text to clear {language} sign language structure. Provide a simple, direct sentence without dashes or special characters: {text_to_process}"
-gemini_response = model.generate_content(prompt)
-translated_text = gemini_response.text.strip()
+    prompt = f"Translate the following text to {language}. PROVIDE ONLY THE TRANSLATION NOTHING ELSE: {text_to_process}"
+    gemini_response = gemini_client.models.generate_content(
+        model="gemini-2.0-flash",
+        contents=prompt
+    )
+    translated_text = gemini_response.text.strip()
 
-    # 3. الركيزة الثالثة: نطق النص (Edge-TTS) بجودة عالية
-    voice = "ar-SA-HamedNeural" if language == "Arabic" else "en-US-GuyNeural"
+    voice = language_voice_map["Multilingual"]
+
+    if language in language_voice_map:
+        voice = language_voice_map[language]
+
     file_name = f"speech_{uuid.uuid4().hex}.mp3"
     output_audio = os.path.join("static", file_name)
 
     communicate = edge_tts.Communicate(text_to_process, voice)
     await communicate.save(output_audio)
 
-    # الرابط النهائي للملف الصوتي لكي يسحبه تطبيق الفلاتر
-    # تأكد من أن الـ IP هو 192.168.1.28 أو الـ IP الحالي لجهازك
-    audio_url = f"http://192.168.1.28:8000/static/{file_name}"
+    audio_url = f"reforest-fervor-fresh.ngrok-free.dev/static/{file_name}"
 
-   return {
-    "original_text": text_to_process, 
-    "translated_text": translated_text, 
-    "audio_url": f"http://192.168.1.28:8000/static/{file_name}",
-    "status": "success"
+    return {
+        "status": "success",
+        "original_text": text_to_process,
+        "translated_text": translated_text,
+        "audio_url": audio_url,
     }
+
+@app.post("/{anything}")
+async def catch_all(anything: str):
+    print("Catching a stray")
+
+if __name__ == "__main__":
+    import uvicorn
+    # Make sure 'main' matches your filename and 'app' matches your FastAPI variable
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=False)
