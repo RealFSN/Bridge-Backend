@@ -9,40 +9,6 @@ import numpy as np
 BASE_URL = "http://127.0.0.1:8000"
 WS_URL = "ws://127.0.0.1:8000"
 
-
-def test_get_image():
-    print("--- Testing Image Retrieval (White Background) ---")
-    lang = 1
-    letter = 'A'
-
-    response = requests.get(f"{BASE_URL}/get-sign-img/{lang}/{letter}")
-
-    if response.status_code == 200:
-        nparr = np.frombuffer(response.content, np.uint8)
-        img = cv2.imdecode(nparr, cv2.IMREAD_UNCHANGED)  # Load with Alpha channel
-
-        if img is not None:
-            # If the image has 4 channels (RGBA), blend it with a white background
-            if img.shape[2] == 4:
-                alpha_channel = img[:, :, 3] / 255.0
-                rgb_channels = img[:, :, :3]
-                # Create white background
-                white_bg = np.ones_like(rgb_channels, dtype=np.uint8) * 255
-                # Composite: (Foreground * Alpha) + (Background * (1 - Alpha))
-                img = cv2.convertScaleAbs(rgb_channels * alpha_channel[:, :, np.newaxis] +
-                                          white_bg * (1 - alpha_channel[:, :, np.newaxis]))
-            elif len(img.shape) == 2 or img.shape[2] == 3:
-                # If it's already RGB but looks black, it might just be the window.
-                # We force a resize to make it visible.
-                img = cv2.resize(img, (400, 400))
-
-            cv2.imshow(f"Letter: {letter}", img)
-            cv2.waitKey(0)
-            cv2.destroyAllWindows()
-    else:
-        print(f"❌ Failed: {response.status_code}")
-
-
 async def test_yolo_stream():
     # Use 'american' or whatever your LanguageName is in the DB
     lang = 1
@@ -115,9 +81,48 @@ async def test_yolo_stream():
         cv2.destroyAllWindows()
 
 
-if __name__ == "__main__":
-    # Test REST API (Retrieves and draws the sign image)
-    test_get_image()
+def test_endpoint(text_input=None, audio_file_path=None):
+    endpoint = f"{BASE_URL}/"
+    print(f"--- Testing Endpoint: {endpoint} ---")
 
-    # Test WebSocket (Sends image and draws AI boxes)
-    asyncio.run(test_yolo_stream())
+    # Headers to bypass ngrok warning page
+    headers = {
+        "ngrok-skip-browser-warning": "true"
+    }
+
+    # Data payload (Form fields)
+    data = {
+        "language": "Arabic"
+    }
+
+    files = {}
+
+    if text_input:
+        data["text"] = text_input
+        print(f"Sending Text: {text_input}")
+
+    if audio_file_path:
+        # Open file in binary mode
+        files["audio"] = ("audio.aac", open(audio_file_path, "rb"), "audio/aac")
+        print(f"Sending Audio: {audio_file_path}")
+
+    try:
+        response = requests.post(endpoint, data=data, files=files, headers=headers)
+
+        print(f"Status Code: {response.status_code}")
+
+        if response.status_code == 200:
+            print("Success! Response JSON:")
+            print(response.json())
+        else:
+            print("Failed!")
+            print(f"Error Detail: {response.text}")
+
+    except Exception as e:
+        print(f"An error occurred: {e}")
+    finally:
+        if "audio" in files:
+            files["audio"][1].close()
+
+if __name__ == "__main__":
+    test_endpoint(text_input="I like cats")
